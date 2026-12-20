@@ -1,0 +1,110 @@
+name: DropBar
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Test and verify universal DMG
+    runs-on: macos-26
+    timeout-minutes: 25
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Run regression suite
+        run: |
+          xcodebuild -version
+          ./scripts/package.sh test
+      - name: Set version from main history
+        id: version
+        run: |
+          # Exclude the license-only root. Each squash merge adds one build.
+          build=$(( $(git rev-list --first-parent --count HEAD) - 1 ))
+          test "$build" -gt 0
+          echo "number=$build" >> "$GITHUB_OUTPUT"
+          echo "version=0.1.$((build - 1))" >> "$GITHUB_OUTPUT"
+      - name: Create, mount and verify DMG
+        run: ./scripts/dmg.sh "${{ steps.version.outputs.version }}" "${{ steps.version.outputs.number }}"
+      - name: Pass verified files to publisher
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: DropBar-${{ github.sha }}
+          path: |
+            dist/DropBar.dmg
+            dist/DropBar.dmg.sha256
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+          compression-level: 0
+
+  publish:
+    name: Publish GitHub Release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: DropBar-${{ github.sha }}
+          path: dist
+      - name: Verify checksum and publish for this commit
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          test -s DropBar.dmg
+          sha256sum DropBar.dmg | cmp - DropBar.dmg.sha256
+          tag="v$VERSION"
+          # A rerun may resume our draft, but must never replace a published build.
+          if release=$(gh release view "$tag" --json isDraft,targetCommitish,assets); then
+            test "$(jq -r .targetCommitish <<< "$release")" = "$GITHUB_SHA"
+            if [[ "$(jq -r .isDraft <<< "$release")" == false ]]; then
+              jq -e '([.assets[].name] | contains(["DropBar.dmg", "DropBar.dmg.sha256"]))' <<< "$release"
+              test "$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
+              echo "$tag already published for this commit."
+              exit 0
+            fi
+          else
+            # Refuse to reuse an existing tag without a matching release.
+            matches=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq '.[].ref')
+            if grep -Fxq "refs/tags/$tag" <<< "$matches"; then
+              echo "Tag already exists without a matching release." >&2
+              exit 1
+            fi
+            cat > notes.md <<NOTES
+          **macOS 14 or newer · Apple Silicon and Intel**
+
+          Download **DropBar.dmg** and drag DropBar into Applications. Open it from Applications and look for the tray icon in the menu bar.
+
+          This free build is ad-hoc signed and has no Apple notarization. macOS may block it on first launch. See [Apple's security guidance](https://support.apple.com/en-us/102445).
+
+          Built from [${GITHUB_SHA:0:7}](https://github.com/$GH_REPO/commit/$GITHUB_SHA). The SHA-256 checksum is attached.
+          NOTES
+            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "DropBar $VERSION" --notes-file notes.md
+          fi
+          gh release upload "$tag" DropBar.dmg DropBar.dmg.sha256 --clobber
+          # Compare with published versions. A newer commit may still fail CI.
+          published=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
+            --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name')
+          newest=$(printf '%s\n' "$published" "$tag" | sort -V | tail -1)
+          latest=false
+          if [[ "$newest" == "$tag" ]]; then latest=true; fi
+          gh release edit "$tag" --draft=false --latest="$latest"
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
