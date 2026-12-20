@@ -7,7 +7,7 @@ import XCTest
 private final class SampleDrag: NSObject, NSDraggingInfo {
     var draggingDestinationWindow: NSWindow?
     var draggingSourceOperationMask: NSDragOperation = .copy
-    let draggingLocation = NSPoint.zero
+    var draggingLocation = NSPoint.zero
     let draggedImageLocation = NSPoint.zero
     let draggedImage: NSImage? = nil
     let draggingPasteboard = NSPasteboard.withUniqueName()
@@ -28,6 +28,26 @@ private final class SampleDrag: NSObject, NSDraggingInfo {
 }
 
 final class DropDestinationTests: XCTestCase {
+    @MainActor
+    func testDragChoosesToolThenChangesTargetBeforeDrop() async throws {
+        let drag = SampleDrag()
+        defer { drag.draggingPasteboard.releaseGlobally() }
+        let host = EdgeHostingView(rootView: EmptyView())
+        host.frame = NSRect(x: 0, y: 0, width: 452, height: 204)
+        var target: DropChoice?
+        host.onZone = { _, choice in target = choice }
+        let url = URL(fileURLWithPath: "/synthetic/image.jpg")
+        XCTAssertTrue(drag.draggingPasteboard.writeObjects([url as NSURL]))
+        drag.draggingLocation = host.convert(NSPoint(x: 85, y: host.isFlipped ? 159 : 45), to: nil)
+        XCTAssertEqual(host.draggingEntered(drag), .copy)
+        XCTAssertEqual(target, .process(.compress))
+        drag.draggingLocation = host.convert(NSPoint(x: 224, y: host.isFlipped ? 159 : 45), to: nil)
+        XCTAssertEqual(host.draggingUpdated(drag), .copy)
+        XCTAssertEqual(target, .share)
+        host.canAccept = { false }
+        XCTAssertFalse(host.performDragOperation(drag))
+    }
+
     @MainActor
     func testExternalDropAndCancel() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

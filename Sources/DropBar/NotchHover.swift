@@ -12,6 +12,7 @@ final class NotchHover {
 
     var pointer: () -> NSPoint = { NSEvent.mouseLocation }
     var buttonsDown: () -> Bool = { NSEvent.pressedMouseButtons != 0 }
+    var entryDelay = { 110 }
     var canPreview: () -> Bool = { false }
     var previewFrame: () -> NSRect? = { nil }
     var enter: (NSScreen) -> Void = { _ in }
@@ -64,7 +65,7 @@ final class NotchHover {
             if frame.insetBy(dx: -4, dy: -4).contains(point) { cancel(); return }
             schedule(entry: false)
         } else if canPreview(), zones.contains(where: { $0.rect.contains(point) }) {
-            schedule(entry: true)
+            if entryDelay() > 0 { schedule(entry: true) }
         } else if pending != nil {
             cancel()
         }
@@ -74,8 +75,9 @@ final class NotchHover {
         guard waitingForEntry != entry else { return }
         cancel()
         waitingForEntry = entry
+        let delay = entry ? entryDelay() : 170
         pending = Task { [weak self] in
-            do { try await Task.sleep(for: .milliseconds(entry ? 110 : 170)) } catch { return }
+            do { try await Task.sleep(for: .milliseconds(delay)) } catch { return }
             guard let self else { return }
             self.waitingForEntry = nil
             self.pending = nil

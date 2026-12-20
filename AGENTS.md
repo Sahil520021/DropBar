@@ -4,7 +4,7 @@ In the trusted Shiftora workspace, read and follow the workspace root `AGENTS.md
 
 ## macOS only
 
-Read the [file shelf brief](docs/features/001-file-shelf.md) and the [multi-file and Move update](docs/features/002-multi-file.md). Only an explicit Move to a confirmed destination relocates originals. Use SwiftUI for shelf content, commands and settings. Use AppKit for display geometry, panel lifecycle, drag destinations and pasteboard integration. Keep the shelf model independent of the window. Accept only explicit user transfers. Do not scan the clipboard.
+Read the [file shelf brief](docs/features/001-file-shelf.md), [multi-file and Move update](docs/features/002-multi-file.md), [contextual actions](docs/features/004-contextual-actions.md) and [smart compression](docs/features/005-smart-compression.md). Only an explicit Move to a confirmed destination relocates originals. Use SwiftUI for shelf content, commands and settings. Use AppKit for display geometry, panel lifecycle, drag destinations and pasteboard integration. Keep the shelf model independent of the window. Accept only explicit user transfers. Do not scan the clipboard.
 
 Separate file-reference handling and tests from the panel and view code. Check an actual Finder drag in both directions, keyboard retrieval, cancellation, unavailable files, wake, full screen, display changes and simultaneous use with TinyMonitor. Verify no permanent overlay intercepts title bars. Measure idle activity.
 
