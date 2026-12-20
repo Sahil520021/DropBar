@@ -17,7 +17,7 @@ if [[ "${DROPBAR_UNIVERSAL:-0}" == 1 ]]; then
     ./scripts/package.sh build -c "$config" --arch "$arch" --product DropBar
     bin="$(./scripts/package.sh build -c "$config" --arch "$arch" --show-bin-path)"
     cp "$bin/DropBar" "$out/DropBar-$arch"
-    lipo -verify_arch "$arch" "$out/DropBar-$arch"
+    lipo "$out/DropBar-$arch" -verify_arch "$arch"
   done
   lipo -create "$out/DropBar-arm64" "$out/DropBar-x86_64" -output "$exe"
 else
