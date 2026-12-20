@@ -1,7 +1,8 @@
 import SwiftUI
+import ServiceManagement
 
-private let accent = Color(red: 0.98, green: 0.75, blue: 0.57)
-private let muted = Color(white: 0.72)
+let accent = Color(red: 0.98, green: 0.75, blue: 0.57)
+let muted = Color(white: 0.72)
 
 @MainActor
 final class ShelfState: ObservableObject {
@@ -11,7 +12,27 @@ final class ShelfState: ObservableObject {
     static let fullSize = NSSize(width: 452, height: 204)
     @Published var fileCount = 0
     @Published var moving = false
+    @Published var stage: ShelfStage = .shelf
+    @Published var dropTool: ContextTool = .zip
+    @Published var dropChoice: DropChoice = .collect
+    @Published var fraction: Double?
+    @Published var cancelling = false
+    @Published var options = ToolOptions()
+    @Published var comparing = false
+    @Published var folder: URL?
+    @Published var jobError: String?
+    var sourceLabel = ""
+    var sources: [URL] = []
+    var busy: Bool { moving || stage.busy }
     var openSize: NSSize {
+        switch stage {
+        case .configure(let tool):
+            if tool == .compress { return NSSize(width: 452, height: comparing ? 500 : 346) }
+            let adjustable = [ContextTool.convert, .resize].contains(tool)
+            return NSSize(width: 452, height: (adjustable ? 252 : 215) + (tool.estimatesSize ? 46 : 0))
+        case .running: return NSSize(width: 452, height: 108)
+        case .shelf: break
+        }
         guard fileCount > 1 else { return Self.fullSize }
         return NSSize(width: Self.fullSize.width, height: 152 + 60 * CGFloat(min(fileCount, 3)))
     }
@@ -20,16 +41,18 @@ final class ShelfState: ObservableObject {
     @Published var targeted = false
     @Published var unsupported = false
     @Published var hasNotch = false
-    @Published var shortcutAvailable = false
+    @Published var shortcut: ShortcutChoice = .off
+    @Published var shortcutConflict = false
+    @Published var loginStatus = SMAppService.Status.notRegistered
     @Published private(set) var feedback: String?
     private var timer: Task<Void, Never>?
 
-    func notify(_ text: String?) {
+    func notify(_ text: String?, seconds: Double = 1.5) {
         timer?.cancel()
         feedback = text
         guard text != nil else { return }
         timer = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(1.5))
+            try? await Task.sleep(for: .seconds(seconds))
             if !Task.isCancelled { self?.feedback = nil }
         }
     }
@@ -46,19 +69,36 @@ struct ShelfActions {
     let locate: (UUID) -> Void
     let remove: (UUID) -> Void
     let clear: () -> Void
+    var setShortcut: (ShortcutChoice) -> Void = { _ in }
+    var configure: (ContextTool) -> Void = { _ in }
+    var start: () -> Void = {}
+    var saveJPEG: (CompressionPlan) -> Void = { _ in }
+    var back: () -> Void = {}
+    var pickOutput: () -> Void = {}
+    var resizePanel: () -> Void = {}
 }
 
 struct ShelfView: View {
     @ObservedObject var store: ShelfStore
     @ObservedObject var state: ShelfState
     let actions: ShelfActions
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduced
+    @AppStorage("reduceMotion") private var minimalMotion = false
+    private var reduceMotion: Bool { systemReduced || minimalMotion }
+
 
     private var fullShelf: some View {
         VStack(spacing: 0) {
             header.frame(height: 38)
-            Spacer(minLength: 0)
-            Group {
+            switch state.stage {
+            case .running(let tool):
+                JobProgress(tool: tool, state: state, cancel: actions.back)
+            case .configure(.compress):
+                CompressionEditor(state: state, actions: actions)
+            case .configure(let tool):
+                ToolEditor(tool: tool, state: state, actions: actions)
+            case .shelf:
+                Spacer(minLength: 0)
                 if state.moving {
                     HStack(spacing: 12) {
                         ProgressView().controlSize(.small)
@@ -68,8 +108,7 @@ struct ShelfView: View {
                     Text("Drop local files that can be copied.").foregroundStyle(accent)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if state.targeted {
-                    prompt(store.items.isEmpty ? "Release to hold" : "Release to add")
-                        .frame(maxHeight: .infinity)
+                    DropTargets(state: state).padding(.top, 8)
                 } else if let file = store.items.first {
                     if multiple {
                         selectionBar
@@ -77,26 +116,21 @@ struct ShelfView: View {
                     } else {
                         fileRow(file)
                     }
-                    HStack(spacing: 6) {
+                    Group {
                         if !multiple && file.unavailable {
                             tool("Locate file", "folder") { actions.locate(file.id) }
                         } else {
-                            tool("Copy", "doc.on.doc", actions.copy)
-                            tool("Move…", "arrow.turn.up.right", actions.move)
-                            tool("Share", "square.and.arrow.up", actions.share)
-                            tool("Reveal", "folder", actions.reveal)
+                            ActionStrip(selected: store.items.filter { store.selected.contains($0.id) }, actions: actions)
                         }
                     }
-                    .disabled(store.selected.isEmpty)
-                    .opacity(store.selected.isEmpty ? 0.45 : 1)
                     .padding(.top, 13)
                 } else {
                     prompt("Drop files here")
                 }
             }
-            .transition(.opacity)
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: state.targeted)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.18), value: state.stage.isShelf)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: store.items.count)
         .foregroundStyle(.white)
         .padding(.horizontal, 21)
@@ -107,7 +141,8 @@ struct ShelfView: View {
         Button(action: actions.expand) {
             VStack(spacing: 1) {
                 HStack {
-                    PaperMark().frame(width: 23, height: 23)
+                    if store.items.isEmpty { PaperMark().frame(width: 23, height: 23) }
+                    else { FileStack(items: store.items) }
                     Spacer()
                     Image(systemName: "chevron.down").foregroundStyle(muted)
                 }
@@ -117,7 +152,10 @@ struct ShelfView: View {
                 if let item = store.items.first {
                     Text(multiple ? "\(store.items.count) files" : item.name).font(.system(size: 14, weight: .medium))
                         .lineLimit(1).truncationMode(.middle).padding(.horizontal, 14)
-                    Text(!multiple && item.unavailable ? "File unavailable" : "Copy   ·   Move   ·   Share   ·   Reveal")
+                    let urls = store.items.filter { store.selected.contains($0.id) }.map(\.url)
+                    let titles = ContextTool.available(for: urls).prefix(3).map(\.rawValue)
+                    Text(!multiple && item.unavailable ? "File unavailable" :
+                            (titles.isEmpty ? "Click to open" : titles.joined(separator: "   ·   ")))
                         .font(.system(size: 12)).foregroundStyle(muted)
                 } else {
                     Text("Drop files here").font(.system(size: 18, design: .serif)).italic()
@@ -153,39 +191,42 @@ struct ShelfView: View {
 
     private var header: some View {
         HStack(spacing: 6) {
-            Text("DropBar").font(.system(size: 18, weight: .medium, design: .serif)).italic().tracking(-0.5)
+            Text("DropBar").font(.system(size: multiple ? 15 : 18, weight: .medium, design: .serif)).italic().tracking(-0.5)
+            if store.items.count > 1 && state.stage.isShelf {
+                FileStack(items: store.items).scaleEffect(0.86).padding(.leading, 7)
+            }
             Spacer()
-            if !store.items.isEmpty {
+            if !store.items.isEmpty && state.stage.isShelf {
                 Button(action: actions.choose) {
                     Image(systemName: "plus").frame(width: 28, height: 28).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).foregroundStyle(muted)
                 .accessibilityLabel("Add files").help("Add files (⌘O)")
             }
-            Button { state.pinned.toggle() } label: {
-                Image(systemName: state.pinned ? "pin.fill" : "pin")
-                    .contentTransition(.symbolEffect(.replace))
-                    .transaction { if reduceMotion { $0.disablesAnimations = true } }
-                    .foregroundStyle(state.pinned ? accent : muted)
-                    .frame(width: 28, height: 28).contentShape(Rectangle())
-            }.buttonStyle(.plain).help(state.pinned ? "Unpin" : "Pin open")
-                .accessibilityLabel(state.pinned ? "Unpin" : "Pin open")
-            Menu {
-                Button("Add Files…", action: actions.choose)
-                if !store.items.isEmpty {
-                    Button("Clear Shelf", action: actions.clear)
+            if state.stage.isShelf {
+                Button { state.pinned.toggle() } label: {
+                    Image(systemName: state.pinned ? "pin.fill" : "pin")
+                        .contentTransition(.symbolEffect(.replace))
+                        .transaction { if reduceMotion { $0.disablesAnimations = true } }
+                        .foregroundStyle(state.pinned ? accent : muted)
+                        .frame(width: 28, height: 28).contentShape(Rectangle())
+                }.buttonStyle(.plain).help(state.pinned ? "Unpin" : "Pin open")
+                    .accessibilityLabel(state.pinned ? "Unpin" : "Pin open")
+                Menu {
+                    Button("Add Files…", action: actions.choose)
+                    if !store.items.isEmpty {
+                        Button("Clear Shelf", action: actions.clear)
+                    }
+                    Button("Hide DropBar", action: actions.hide)
+                    Divider()
+                    PreferencesMenu(changeShortcut: actions.setShortcut, login: state.updateLoginItem, state: state)
+                    Button("Quit DropBar") { NSApp.terminate(nil) }
+                } label: {
+                    Image(systemName: "gearshape").frame(width: 24, height: 28)
                 }
-                Button("Hide DropBar", action: actions.hide)
-                Divider()
-                if state.shortcutAvailable {
-                    Text("Toggle shelf    ⌃⌥⌘D")
-                }
-                Button("Quit DropBar") { NSApp.terminate(nil) }
-            } label: {
-                Image(systemName: "ellipsis").frame(width: 24, height: 28)
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .accessibilityLabel("DropBar options").help("DropBar options")
             }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .accessibilityLabel("DropBar options").help("DropBar options")
         }
         .disabled(state.moving)
         .padding(.horizontal, 4)
@@ -262,6 +303,7 @@ struct ShelfView: View {
             .frame(height: CGFloat(min(store.items.count, 3) * 60))
             .background(Color(white: 0.088))
             .clipShape(RoundedRectangle(cornerRadius: 16))
+            .onAppear { if let last = store.items.last { proxy.scrollTo(last.id, anchor: .bottom) } }
             .onChange(of: store.items.last?.id) { _, id in
                 if let id { proxy.scrollTo(id, anchor: .bottom) }
             }
@@ -337,9 +379,11 @@ struct ShelfView: View {
     }
 }
 
-private struct ShelfButtonStyle: ButtonStyle {
+struct ShelfButtonStyle: ButtonStyle {
     @State private var hovered = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduced
+    @AppStorage("reduceMotion") private var minimalMotion = false
+    private var reduceMotion: Bool { systemReduced || minimalMotion }
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.system(size: 14, weight: .medium))

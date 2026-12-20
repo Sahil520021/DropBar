@@ -60,14 +60,29 @@ final class ShelfStore: ObservableObject {
     }
 
     @discardableResult
-    func accept(_ urls: [URL]) -> Bool {
+    func acceptOutput(_ result: ProcessingResult) -> Bool {
+        accept(result.urls, selectingOnlyIncoming: true, expected: result.stamps)
+    }
+
+    @discardableResult
+    func accept(_ urls: [URL], selectingOnlyIncoming: Bool = false,
+                expected: [ProcessingJob.Stamp]? = nil) -> Bool {
         // Stage first. A single rejected file must not change the current batch.
         var incoming: [FileAccess] = []
         var seen = Set<String>()
-        for url in urls {
+        for (index, url) in urls.enumerated() {
             guard let file = validated(url) else {
                 issue = "Choose readable local files only."
                 return false
+            }
+            // Exclusive rename preserves the original inode. A file later
+            // substituted at this path must never inherit the output selection.
+            if let expected {
+                guard expected.count == urls.count,
+                      (try? ProcessingJob.Stamp(url)) == expected[index] else {
+                    issue = "Output changed. Choose the file again."
+                    return false
+                }
             }
             if seen.insert(url.standardizedFileURL.path).inserted { incoming.append(file) }
         }
@@ -77,7 +92,7 @@ final class ShelfStore: ObservableObject {
         }
 
         var next = items
-        var selection = selected
+        var selection: Set<UUID> = selectingOnlyIncoming ? [] : selected
         let positions = Dictionary(uniqueKeysWithValues: items.indices.map { (items[$0].url.standardizedFileURL.path, $0) })
         for file in incoming {
             if let index = positions[file.url.standardizedFileURL.path] {

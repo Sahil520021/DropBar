@@ -34,11 +34,40 @@ The build script creates a local ad-hoc signed app. To debug, open Package.swift
 - With the shelf focused, use Command–O to choose a file, Command–C to copy, Command–R to reveal and Command–P to pin. Command–W hides the shelf. Command–Q quits.
 - The × button forgets one file. **Clear Shelf** forgets all references. Neither deletes files. If it has been moved or replaced on disk, locate the file again or remove the old reference.
 
+## Contextual file actions
+
+Drop files onto the large **Add to shelf** area to collect them. The three smaller targets open the suggested tool, Share or Move for the incoming files only. Releasing over Move still requires a destination. On the shelf, select one or more files. The bottom row changes with the selection. Use **…** for remaining file actions, including transfer commands.
+
+| Selection | Available processing |
+| --- | --- |
+| Still JPEG, PNG, HEIC/HEIF, TIFF, BMP or WebP | Compress to JPEG, convert to JPEG/PNG/HEIC, resize proportionally to PNG, make a PDF |
+| One PDF | Shrink a scanned PDF or export each page to PNG |
+| Multiple PDFs | Merge in shelf order |
+| MOV, MP4 or M4V | Compress to a smaller MP4, convert to MP4 when needed, extract M4A audio |
+| WAV, AIFF, CAF or MP3 | Convert to M4A |
+| Any supported local files, including mixed selections | Create a ZIP |
+
+Choose **Save to** to change the destination. By default DropBar saves beside the first selected file. **Create copy** writes new files, numbers naming conflicts, and puts multiple outputs into a new folder. The new files are selected for dragging. **Back** or Escape returns to the shelf. Use the cancel control during processing. Some native encoders finish the current step before cancellation.
+
+**Smart Compression** is on by default for images. Choose **Reduce by** for a percentage or **File size limit** for KB or MB. A 30% reduction targets at most 70% of the original bytes. DropBar tries the original resolution first, then tests smaller dimensions when a full-size JPEG would require heavy compression. It never crops or enlarges an image.
+
+Turn on **Keep original dimensions** when the pixel count matters. If the target cannot be met, **Use Smart Compression** lets DropBar try resizing without changing your target. Check the dimensions and savings before saving. The quality number is a JPEG encoder setting. For a single image, **Compare** lets you inspect the result with a draggable divider, arrow keys and center zoom.
+
+Batch targets apply to each file. Files that already fit a typed limit are skipped. The summary covers the files that will be saved. DropBar checks each output against the byte limit before saving the group. No file is saved until you confirm.
+
+PDF and ZIP estimates sample the source. Video estimates come from the system encoder when available. The saved result uses measured byte counts.
+
+JPEG replaces transparency with white. Resize never upscales. Shrink PDF is intended for scans and flattens each page into an image, losing text search, forms and links in the copy. Video compression may lower resolution. Images, PDFs and videos that would grow under compression are rejected. ZIP archives can be larger than their inputs.
+
+## Mac controls
+
+Open the gear menu and choose **Preferences** to adjust hover timing, reduce motion, pick a keyboard shortcut, enable launch at login, or enable **Shake while dragging**. When enabled, shake a dragged file horizontally to summon the shelf at the pointer on the current display. The standard top-edge target works without a notch. The app also provides **Add to DropBar** through macOS Services for file selections.
+
 ## Scope and privacy
 
 DropBar holds regular local files by reference for the current session. Keep the original available. Folders, aliases, symbolic links and cloud placeholders are unsupported. Preview generation is bounded and may fall back to a type icon. DropBar has no file history and does not upload files. Copy uses the system clipboard, which can retain the reference after DropBar quits. Sharing or dragging transfers the file to your chosen destination.
 
-See the [original shelf](docs/features/001-file-shelf.md) and [multi-file and Move brief](docs/features/002-multi-file.md) for the behavior and manual test matrix.
+See the [original shelf](docs/features/001-file-shelf.md), [multi-file and Move brief](docs/features/002-multi-file.md), [contextual actions](docs/features/004-contextual-actions.md) and [smart compression](docs/features/005-smart-compression.md) for the behavior and manual test matrix.
 
 ## Distribution
 
