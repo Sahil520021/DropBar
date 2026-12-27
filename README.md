@@ -25,14 +25,14 @@ The build script creates a local ad-hoc signed app. To debug, open Package.swift
 ## Controls
 
 - Hover over the camera notch for a compact preview. Move away to dismiss or click to open. On a display without a notch use the tray icon or the shortcut.
-- Drag files toward the top center or use **Choose files**. Drop again or click **+** to append. Adding the same path again selects it without creating another row. A batch containing an unsupported item is rejected together.
+- Drag files toward the top center or use **Choose files**. Drop again, or choose **Add Files** in the gear menu, to append. Adding the same path again selects it without creating another row. A batch containing an unsupported item is rejected together.
 - Click the tray icon in the menu bar or press Control–Option–Command–D to toggle the shelf. The menu bar remains available if the shortcut is taken. Right-click the tray icon to quit.
-- Pin the shelf to keep it open when changing apps. Escape hides it. A hidden shelf keeps its files.
-- New files start selected. Click a row or its checkmark to toggle it. Use **Select all** or Command–A to select everything. Scroll to see more than three rows.
-- Drag a selected file to copy the group. Dragging an unselected file picks only that file. **Copy** places the selected references on the clipboard, **Share** opens the system picker and **Reveal** shows the selection in Finder.
+- Choose **Pin Open** in the gear menu, or press Command–P, to keep the shelf open when changing apps. Click the pin in the header to unpin. Escape hides the shelf. A hidden shelf keeps its files.
+- New files start selected. Click a row to select it, Command–click to add or remove one, and Shift–click to extend. Command–A selects everything. Scroll to see more than five rows. With the keyboard, Tab to a row, then use the arrow keys, Space to toggle and Delete to remove it from the shelf.
+- Drag a selected file to copy the group. Dragging an unselected file picks only that file. In the **…** menu, **Copy** places the selected references on the clipboard, **Share** opens the system picker and **Reveal** shows the selection in Finder.
 - **Move…** opens a destination picker. Confirm with **Move** to relocate the selected originals to a local folder on the same volume. Cancel leaves files in place. DropBar checks for missing files and name conflicts and never overwrites existing files. A late failure can move part of the group. DropBar reports the count and follows the moved files to their new locations. Unfinished items remain selected for retry.
 - With the shelf focused, use Command–O to choose a file, Command–C to copy, Command–R to reveal and Command–P to pin. Command–W hides the shelf. Command–Q quits.
-- The × button forgets one file. **Clear Shelf** forgets all references. Neither deletes files. If it has been moved or replaced on disk, locate the file again or remove the old reference.
+- Point at a row and click × to forget it, or Control–click the row. **Clear Shelf** in the gear menu forgets all references. Neither deletes files. If it has been moved or replaced on disk, locate the file again or remove the old reference.
 
 ## Contextual file actions
 
@@ -47,13 +47,19 @@ Drop files onto the large **Add to shelf** area to collect them. The three small
 | WAV, AIFF, CAF or MP3 | Convert to M4A |
 | Any supported local files, including mixed selections | Create a ZIP |
 
-Choose **Save to** to change the destination. By default DropBar saves beside the first selected file. **Create copy** writes new files, numbers naming conflicts, and puts multiple outputs into a new folder. The new files are selected for dragging. **Back** or Escape returns to the shelf. Use the cancel control during processing. Some native encoders finish the current step before cancellation.
+Click the folder name to change the destination. By default DropBar saves beside the first selected file. It numbers naming conflicts and puts multiple outputs into a new folder. The new files are selected for dragging. The back arrow or Escape returns to the shelf.
+
+A converted, compressed or resized copy takes over the row of the file it came from and shows how the size compares. Click **Original** to see the earlier version, then drag, use or remove it. Removing a closed row removes the file and its copies from the shelf, not from your disk. ZIPs, combined PDFs, exported pages and extracted audio get rows of their own. Use the cancel control during processing. Some native encoders finish the current step before cancellation.
+
+Compress, Convert and Resize also offer **Replace original**. The choice starts on **New copy** every time you open a tool. Replace puts each result in its original’s folder and moves the original to the Trash, where you can recover it until the Trash is emptied. The name stays the same unless the format changes, so converting Photo.jpg to PNG leaves Photo.png. If another file already has that name, DropBar numbers the new one. The shelf row switches to the new file. Convert leaves files that already have the chosen format alone, and Resize leaves images that already fit. Resizing keeps the original format when replacing, except WebP, which becomes PNG.
+
+DropBar finishes and checks every result before it touches an original. A failed or cancelled job leaves the originals in place. If a later file in a batch can’t be replaced, DropBar reports the count and keeps the rest selected for retry. New files keep the original’s creation date, permissions and Finder tags but not camera details such as the date taken and location. Replace doesn’t work on ExFAT drives. Save a copy to a folder on your Mac instead.
 
 **Smart Compression** is on by default for images. Choose **Reduce by** for a percentage or **File size limit** for KB or MB. A 30% reduction targets at most 70% of the original bytes. DropBar tries the original resolution first, then tests smaller dimensions when a full-size JPEG would require heavy compression. It never crops or enlarges an image.
 
 Turn on **Keep original dimensions** when the pixel count matters. If the target cannot be met, **Use Smart Compression** lets DropBar try resizing without changing your target. Check the dimensions and savings before saving. The quality number is a JPEG encoder setting. For a single image, **Compare** lets you inspect the result with a draggable divider, arrow keys and center zoom.
 
-Batch targets apply to each file. Files that already fit a typed limit are skipped. The summary covers the files that will be saved. DropBar checks each output against the byte limit before saving the group. No file is saved until you confirm.
+Batch targets apply to each file. Files that already fit a typed limit are skipped. The summary covers the files that will be saved. DropBar checks each output against the byte limit before saving the group. No file is saved or replaced until you confirm.
 
 PDF and ZIP estimates sample the source. Video estimates come from the system encoder when available. The saved result uses measured byte counts.
 
@@ -67,7 +73,7 @@ Open the gear menu and choose **Preferences** to adjust hover timing, reduce mot
 
 DropBar holds regular local files by reference for the current session. Keep the original available. Folders, aliases, symbolic links and cloud placeholders are unsupported. Preview generation is bounded and may fall back to a type icon. DropBar has no file history and does not upload files. Copy uses the system clipboard, which can retain the reference after DropBar quits. Sharing or dragging transfers the file to your chosen destination.
 
-See the [original shelf](docs/features/001-file-shelf.md), [multi-file and Move brief](docs/features/002-multi-file.md), [contextual actions](docs/features/004-contextual-actions.md) and [smart compression](docs/features/005-smart-compression.md) for the behavior and manual test matrix.
+See the [original shelf](docs/features/001-file-shelf.md), [multi-file and Move brief](docs/features/002-multi-file.md), [contextual actions](docs/features/004-contextual-actions.md), [smart compression](docs/features/005-smart-compression.md), [replacing originals](docs/features/006-replace-original.md) and [one row per file](docs/features/007-one-row-per-file.md) for the behavior and manual test matrix.
 
 ## Distribution
 

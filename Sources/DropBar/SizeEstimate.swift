@@ -7,10 +7,25 @@ struct SizeChange: Sendable, Equatable {
 
     var summary: String {
         guard input > 0, input != output else { return "No savings" }
-        let amount = abs(input - output)
-        let percent = Double(amount) / Double(input) * 100
-        let rounded = percent < 1 ? "<1" : (percent > 99 && percent < 100 ? ">99" : String(Int(percent.rounded())))
-        return "\(Self.format(amount)) \(input > output ? "smaller" : "larger") (\(rounded)%)"
+        return "\(Self.format(abs(input - output))) \(input > output ? "smaller" : "larger") (\(percent)%)"
+    }
+
+    /// Never rounds a real difference to nothing, or a remainder to everything.
+    private var percent: String {
+        let percent = Double(abs(input - output)) / Double(input) * 100
+        return percent < 1 ? "<1" : (percent > 99 && percent < 100 ? ">99" : String(Int(percent.rounded())))
+    }
+
+    /// “75% smaller”, or an honest “larger” or “Same size”.
+    var difference: String {
+        guard input > 0, input != output else { return "Same size" }
+        return "\(percent)% \(input > output ? "smaller" : "larger")"
+    }
+
+    /// The same for a narrow line.
+    var shortDifference: String? {
+        guard input > 0, input != output else { return nil }
+        return (input > output ? "−" : "+") + "\(percent)%"
     }
 
     static func format(_ bytes: Int64) -> String {

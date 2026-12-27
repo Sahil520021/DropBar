@@ -3,13 +3,20 @@ import SwiftUI
 struct FileDragSource: NSViewRepresentable {
     let store: ShelfStore
     let id: UUID
+    var commands: () -> [FileCommand] = { [] }
 
     func makeNSView(context: Context) -> FileDragView { FileDragView() }
 
     func updateNSView(_ view: FileDragView, context: Context) {
         view.store = store
         view.id = id
+        view.commands = commands
     }
+}
+
+struct FileCommand {
+    let title: String
+    let action: () -> Void
 }
 
 final class FileDragView: NSView, NSDraggingSource {
@@ -17,16 +24,32 @@ final class FileDragView: NSView, NSDraggingSource {
     var id: UUID? {
         didSet { if id != oldValue { start = nil } }
     }
+    var commands: () -> [FileCommand] = { [] }
     private var start: NSPoint?
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func mouseDown(with event: NSEvent) { start = event.locationInWindow }
+    override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control), let menu = menu(for: event) {
+            NSMenu.popUpContextMenu(menu, with: event, for: self)
+        } else {
+            start = event.locationInWindow
+        }
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let commands = commands()
+        guard !commands.isEmpty else { return nil }
+        let menu = NSMenu()
+        for command in commands { menu.addItem(FileActionsMenu.Command(command.title, action: command.action)) }
+        return menu
+    }
 
     override func mouseUp(with event: NSEvent) {
         defer { start = nil }
-        guard start != nil, let id, let store, store.items.count > 1,
+        guard start != nil, let id, let store,
               bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
-        store.toggle(id)
+        store.select(id, toggling: event.modifierFlags.contains(.command),
+                     extending: event.modifierFlags.contains(.shift))
     }
 
     override func mouseDragged(with event: NSEvent) {

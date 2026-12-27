@@ -28,8 +28,8 @@ final class FileActionsMenuTests: XCTestCase {
         panel.displayIfNeeded()
         var control: FileActionsMenu.PullDown?
         // Include points outside the tiny central label, two points inside each edge.
-        for x in [391, 410, 429] {
-            for y in [149, 166, 182] {
+        for x in [399, 418, 437] {
+            for y in [116, 133, 150] {
                 let point = host.convert(NSPoint(x: x, y: y), to: host.superview)
                 let hit = try XCTUnwrap(host.hitTest(point) as? FileActionsMenu.PullDown)
                 XCTAssertTrue(hit.isEnabled)

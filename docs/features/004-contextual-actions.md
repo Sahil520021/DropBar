@@ -1,11 +1,11 @@
 # Contextual actions
 
-Use the current selection to determine what can run. Preserve the existing shelf, shortcuts, pin and explicit Move workflow.
+Use the current selection to determine what can run. [One row per file](007-one-row-per-file.md) describes the current layout. Preserve the existing shelf, shortcuts, pin and explicit Move workflow.
 
 1. Offer one compact action strip. Surface image compression, format conversion and proportional resize, PDF merge or page export, video and audio actions, and ZIP for general selections. Keep the transfer commands accessible. Show only actions that apply to the whole selection.
 2. Support dropping onto a dedicated action, including Share and Move, as an alternative to simply collecting files. Never act on previously held files when choosing a direct drop action. Always require an explicit folder choice for Move.
-3. Write new local files and preserve originals. Use bounded processing off the main thread, cancellation, honest progress and clear recoverable errors. Select new outputs on success for immediate dragging. Permit comparing a single compressed image with its source. Keep the entire More button clickable.
-4. Show a compact stack and count, respect reduced motion, support keyboard interaction, and use the display where interaction began. Keep optional features out of the main controls.
+3. Write new local files and preserve originals unless the user chooses [Replace](006-replace-original.md). Use bounded processing off the main thread, cancellation, honest progress and clear recoverable errors. Select new outputs on success for immediate dragging. Permit comparing a single compressed image with its source. Keep the entire More button clickable.
+4. Show the selection count beside the actions, respect reduced motion, support keyboard interaction, and use the display where interaction began. Keep optional features out of the main controls.
 5. Verify synthetic inputs and resulting files independently, including bad data, cancellation, mixed selections and name conflicts. Run the regression suite and a native build.
 
 6. Estimate compressed output and absolute and percentage savings before export. For JPEG, default to a percentage reduction, offer an exact size limit as an alternative, and display the encoder quality secondarily. Recalculate on target changes, allow single-file comparison before saving, and check actual bytes against the cap on export. Report measured sizes afterward. Never promise savings for a larger result. Sampling must be labelled approximate.

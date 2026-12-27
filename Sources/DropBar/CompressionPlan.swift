@@ -76,7 +76,7 @@ struct CompressionPlan: Sendable {
 
         func save(to output: URL) throws {
             if let previewData {
-                try previewData.write(to: output, options: .withoutOverwriting)
+                try ImageProcessor.write(previewData, to: output)
             } else {
                 let operation = ImageProcessor.Operation.compress(quality: Double(quality) / 100,
                                                                   longestEdge: max(width, height))
