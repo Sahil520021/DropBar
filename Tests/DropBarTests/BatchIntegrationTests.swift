@@ -71,8 +71,12 @@ final class BatchIntegrationTests: XCTestCase {
         state.fileCount = 1
         XCTAssertEqual(state.size, ShelfState.fullSize)
         state.fileCount = 2
+        XCTAssertGreaterThan(state.size.height, ShelfState.fullSize.height, "An open original sits below its copy")
+        state.listed = true
         let pairHeight = state.size.height
-        state.fileCount = 3
+        state.fileCount = 4
+        XCTAssertEqual(state.size.height, 262)
+        state.fileCount = 6
         let maxHeight = state.size.height
         XCTAssertGreaterThan(maxHeight, pairHeight)
         state.fileCount = 100
@@ -86,7 +90,8 @@ final class BatchIntegrationTests: XCTestCase {
         let state = ShelfState()
         state.expanded = true
         state.hasNotch = true
-        state.fileCount = store.items.count
+        state.fileCount = store.visible.count
+        state.listed = store.rows.count > 1
         let actions = ShelfActions(expand: {}, choose: {}, hide: {}, copy: {}, share: {}, reveal: {},
                                    move: {}, locate: { _ in }, remove: { _ in }, clear: {})
         let view = ShelfView(store: store, state: state, actions: actions)

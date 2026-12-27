@@ -4,6 +4,8 @@ import SwiftUI
 /// SwiftUI Menu sizes its AppKit hit area to just the ellipsis on macOS.
 struct FileActionsMenu: NSViewRepresentable {
     let tools: [ContextTool]
+    /// How many already have a button of their own.
+    var shown = 3
     let actions: ShelfActions
 
     final class PullDown: NSPopUpButton {
@@ -12,7 +14,7 @@ struct FileActionsMenu: NSViewRepresentable {
         override var intrinsicContentSize: NSSize { NSSize(width: 42, height: 38) }
     }
 
-    private final class Command: NSMenuItem {
+    final class Command: NSMenuItem {
         private let handler: () -> Void
 
         init(_ title: String, action: @escaping () -> Void) {
@@ -40,10 +42,10 @@ struct FileActionsMenu: NSViewRepresentable {
         button.isEnabled = context.environment.isEnabled && !tools.isEmpty
         let menu = NSMenu()
         menu.addItem(NSMenuItem(title: "More file actions", action: nil, keyEquivalent: ""))
-        for tool in tools.dropFirst(3) {
+        for tool in tools.dropFirst(shown) {
             menu.addItem(Command(tool.rawValue) { actions.configure(tool) })
         }
-        if tools.count > 3 { menu.addItem(.separator()) }
+        if tools.count > shown { menu.addItem(.separator()) }
         if tools.count >= 3 { menu.addItem(Command("Copy", action: actions.copy)) }
         if tools.count >= 2 { menu.addItem(Command("Move…", action: actions.move)) }
         menu.addItem(Command("Share…", action: actions.share))

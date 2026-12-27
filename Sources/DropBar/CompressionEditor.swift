@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct CompressionEditor: View {
+    let files: [ShelfItem]
     @ObservedObject var state: ShelfState
     let actions: ShelfActions
 
@@ -13,6 +14,7 @@ struct CompressionEditor: View {
     @State private var result: Preview?
     @State private var completedKey: PreviewKey?
     @State private var retry = 0
+    @State private var transparent = false
 
     private var target: CompressionTarget? { state.options.compression.target }
     private var locked: Bool { state.options.compression.keepOriginalDimensions }
@@ -24,24 +26,27 @@ struct CompressionEditor: View {
     private var firstSize: Int64 { (try? SizeChange.total(Array(state.sources.prefix(1)))) ?? 0 }
 
     var body: some View {
-        VStack(spacing: 9) {
-            HStack {
-                Text("Compress").font(.system(size: 20, design: .serif)).layoutPriority(1)
-                Spacer()
-                Text(state.sourceLabel).lineLimit(1).truncationMode(.middle)
-                    .foregroundStyle(muted).help(state.sourceLabel)
+        VStack(spacing: 0) {
+            SourceLine(files: files, label: state.sourceLabel) {
+                if case .ready(let plan) = preview, plan.comparison != nil {
+                    Button(state.comparing ? "Hide preview" : "Compare") {
+                        state.comparing.toggle()
+                        actions.resizePanel()
+                    }
+                    .buttonStyle(.plain).font(.system(size: 13)).foregroundStyle(accent).fixedSize()
+                }
             }
-            controls
+            controls.padding(.horizontal, 4).padding(.top, 12)
             Toggle(isOn: $state.options.compression.keepOriginalDimensions) {
-                Text("Keep original dimensions")
-                    .font(.system(size: 13))
+                Text("Keep original dimensions").font(.system(size: 13.5)).foregroundStyle(Color(white: 0.81))
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .toggleStyle(.switch).controlSize(.small).frame(height: 23)
+            .toggleStyle(.switch).controlSize(.small).tint(accent)
+            .padding(.horizontal, 4).frame(height: 31).padding(.top, 11)
             .help("Turn off to let Smart Compression resize the image if needed.")
             .accessibilityHint("Turn off to let Smart Compression reduce pixel dimensions.")
-            status.frame(maxWidth: .infinity, minHeight: 64, maxHeight: 64)
-                .background(Color(white: 0.10), in: RoundedRectangle(cornerRadius: 12))
+            status.font(.system(size: 13)).frame(maxWidth: .infinity, minHeight: 40, maxHeight: 40, alignment: .leading)
+                .padding(.horizontal, 4).padding(.top, 11)
             if state.comparing {
                 Group {
                     if case .ready(let plan) = preview, let comparison = plan.comparison {
@@ -49,36 +54,21 @@ struct CompressionEditor: View {
                     } else {
                         Color.clear
                     }
-                }.frame(height: 145)
+                }.frame(height: 145).padding(.top, 10)
             }
-            HStack {
-                OutputPicker(state: state, actions: actions)
-                Spacer(minLength: 8)
-                if case .ready(let plan) = preview, plan.comparison != nil {
-                    Button(state.comparing ? "Hide preview" : "Compare") {
-                        state.comparing.toggle()
-                        actions.resizePanel()
-                    }.buttonStyle(.plain).foregroundStyle(accent).fixedSize()
-                }
-            }
-            Text(footnote)
-                .foregroundStyle(state.jobError == nil ? muted : accent)
-                .font(.system(size: 12)).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
-                .help(footnote)
+            SaveLine(state: state)
+            ToolNote(text: note, isError: state.jobError != nil, height: state.noteHeight)
             Spacer(minLength: 0)
-            HStack {
-                Button("Back", action: actions.back).buttonStyle(ShelfButtonStyle())
-                Button(action: activate) {
-                    Text(buttonTitle).fontWeight(.semibold)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .foregroundStyle(.black).background(accent, in: RoundedRectangle(cornerRadius: 11))
-                }
-                .buttonStyle(.plain).keyboardShortcut(.defaultAction)
-                .disabled(preview == nil).opacity(preview == nil ? 0.55 : 1)
-            }.frame(height: 38)
+            ToolFooter(title: buttonTitle, enabled: preview != nil, replacing: saved, showsFolder: !saved.isEmpty,
+                       state: state, actions: actions, start: activate)
         }
-        .padding(.top, 9)
+        .onAppear { transparent = state.sources.contains(where: ImageProcessor.hasTransparency) }
+        .onChange(of: ToolNote.height(note), initial: true) { _, height in
+            state.noteHeight = height
+            actions.resizePanel()
+        }
         .onChange(of: previewKey) { _, _ in state.jobError = nil }
+        .onChange(of: state.options.replacing) { _, _ in state.jobError = nil }
         .task(id: previewKey) { [key = previewKey] in
             guard !Task.isCancelled, key == previewKey else { return }
             completedKey = nil
@@ -122,9 +112,9 @@ struct CompressionEditor: View {
                     } else { state.options.compression.mode = .size }
                 }
             } label: {
-                Text(state.options.compression.mode.rawValue).fontWeight(.medium)
+                Text(state.options.compression.mode.rawValue)
             }
-            .menuStyle(.borderlessButton).fixedSize()
+            .menuStyle(.borderlessButton).fixedSize().padding(.leading, -3)
             .accessibilityLabel("Compression target")
             if state.options.compression.mode == .percentage {
                 Slider(value: Binding(
@@ -135,51 +125,50 @@ struct CompressionEditor: View {
                 .accessibilityValue("\(state.options.compression.percent) percent")
                 .tint(accent)
                 Text("\(state.options.compression.percent)%")
-                    .font(.system(size: 17, weight: .semibold)).monospacedDigit().frame(width: 46, alignment: .trailing)
+                    .font(.system(size: 14.5, weight: .semibold)).monospacedDigit().frame(width: 40, alignment: .trailing)
             } else {
-                TextField("Size", text: $state.options.compression.amount)
-                    .multilineTextAlignment(.trailing).accessibilityLabel("Maximum file size")
-                Picker("Unit", selection: $state.options.compression.unit) {
-                    Text("KB").tag(TargetDraft.Unit.kb)
-                    Text("MB").tag(TargetDraft.Unit.mb)
-                }.labelsHidden().pickerStyle(.segmented).frame(width: 98)
+                TextField("Size", text: $state.options.compression.amount).textFieldStyle(.plain)
+                    .multilineTextAlignment(.trailing).monospacedDigit().accessibilityLabel("Maximum file size")
+                    .padding(.horizontal, 10).frame(height: 31)
+                    .background(Color(white: 0.12), in: RoundedRectangle(cornerRadius: 9))
+                Segments(label: "Unit", selection: $state.options.compression.unit,
+                         options: [("KB", .kb), ("MB", .mb)], padding: 11)
             }
-        }.frame(height: 30)
+        }
+        .font(.system(size: 13.5)).frame(height: 30)
     }
 
     @ViewBuilder private var status: some View {
         switch preview {
         case .ready(let plan) where !plan.entries.isEmpty:
-            VStack(spacing: 6) {
+            VStack(spacing: 4) {
                 HStack(spacing: 7) {
                     Text(SizeChange.format(plan.sizes.input)).foregroundStyle(muted)
-                    Image(systemName: "arrow.right").font(.caption).foregroundStyle(muted)
+                    Image(systemName: "arrow.right").font(.system(size: 10)).foregroundStyle(muted)
                     Text(SizeChange.format(plan.sizes.output)).fontWeight(.semibold)
                     Spacer(minLength: 3)
-                    Text(plan.sizes.summary)
-                        .foregroundStyle(accent)
+                    Text(plan.sizes.difference).foregroundStyle(accent)
                 }
-                .font(.system(size: 15)).lineLimit(1).minimumScaleFactor(0.8)
+                .font(.system(size: 14.5))
                 HStack {
-                    Text("JPEG quality  " + plan.qualityLabel)
+                    Text("JPEG quality " + plan.qualityLabel)
                         .help("Encoder setting. Higher values generally preserve more detail.")
                     Spacer()
                     Text(dimensions(plan))
                 }.font(.system(size: 12)).foregroundStyle(muted)
-                    .lineLimit(1).minimumScaleFactor(0.85)
-            }.monospacedDigit().padding(.horizontal, 13)
+            }.lineLimit(1).minimumScaleFactor(0.85).monospacedDigit()
         case .ready:
-            Text(batch ? "All selected files already fit." : "This file already fits. No copy needed.")
+            Text(batch ? "All selected files already fit." : "This file already fits. Nothing to save.")
         case .blocked(let problem):
             let label = batch ? problem.name : (locked ? "Can’t fit at the original dimensions" : "That target is too small")
-            VStack(spacing: 4) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(label).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
                 Text(problem.minimum >= problem.original ? "None of the tested JPEGs were smaller."
                      : "Smallest tested JPEG: " + SizeChange.format(problem.minimum))
                     .foregroundStyle(muted)
-            }.padding(.horizontal, 12)
+            }
         case .failed(let reason):
-            Text(reason).padding(.horizontal, 12).lineLimit(3).help(reason)
+            Text(reason).foregroundStyle(accent).lineLimit(2).help(reason)
         case nil:
             if target == nil { Text("Enter a size greater than zero in KB or MB.") }
             else { HStack { ProgressView().controlSize(.small); Text("Finding the best fit…") } }
@@ -196,29 +185,33 @@ struct CompressionEditor: View {
         return plan.skipped > 0 ? summary + " · \(plan.skipped) already fit" : summary
     }
 
-    private var footnote: String {
+    private var note: String? {
         if let error = state.jobError { return error }
-        if case .blocked(let problem) = preview {
-            if locked { return "Allow resizing to try the same target." }
-            if batch { return "Adjust the target or change the selection." }
-            if problem.minimum >= problem.original {
-                return "Keep the original to avoid a larger file."
-            }
-            return state.options.compression.mode == .size ? "Try a higher file size limit."
-                : "Try a smaller reduction."
+        switch preview {
+        case .blocked where batch && !locked: return "Adjust the target or change the selection."
+        case .ready(let plan) where !plan.entries.isEmpty:
+            let soft = plan.entries.contains { $0.quality < 50 } ? "Fine detail may soften." : nil
+            let parts = [soft, ContextTool.compress.warning(state.options, transparent: transparent)].compactMap { $0 }
+            return parts.isEmpty ? nil : parts.joined(separator: " ")
+        default: return nil
         }
-        if batch { return "Target applies to each file. Transparency becomes white." }
-        if case .ready(let plan) = preview, let first = plan.entries.first, first.quality < 50 {
-            return "Fine detail may soften. Transparent areas turn white."
+    }
+
+    /// The files this would write or replace. Empty when there is nothing to save.
+    private var saved: [URL] {
+        switch preview {
+        case .ready(let plan): plan.entries.map(\.url)
+        case .blocked, .failed: []
+        case nil: state.sources
         }
-        return "JPEG uses white for transparent areas."
     }
 
     private var buttonTitle: String {
         switch preview {
         case .ready(let plan):
             if plan.entries.isEmpty { return "Keep original" }
-            return plan.entries.count == 1 ? "Save JPEG" : "Save \(plan.entries.count) JPEGs"
+            if state.jobError != nil { return "Try again" }
+            return saveTitle(plan.entries.count)
         case .blocked(let problem):
             if locked { return "Use Smart Compression" }
             if batch { return "Review selection" }
@@ -226,8 +219,12 @@ struct CompressionEditor: View {
             if problem.achievableReduction > 0 { return "Try \(problem.achievableReduction)%" }
             return "Keep original"
         case .failed: return "Try again"
-        case nil: return "Save JPEG"
+        case nil: return saveTitle(state.sources.count)
         }
+    }
+
+    private func saveTitle(_ count: Int) -> String {
+        ContextTool.compress.actionTitle(state.options, count: count, copies: state.copies)
     }
 
     private func activate() {

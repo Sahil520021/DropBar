@@ -17,6 +17,17 @@ enum ContextTool: String, Identifiable, Sendable {
 
     var id: String { rawValue }
 
+    /// Short enough to stay left of the camera cutout. The main button has the full name.
+    var heading: String {
+        switch self {
+        case .compressPDF, .compressVideo: "Shrink"
+        case .mergePDF: "Merge"
+        case .pdfToImages: "Export"
+        case .audio: "Extract"
+        default: rawValue
+        }
+    }
+
     static func available(for urls: [URL]) -> [Self] {
         guard !urls.isEmpty else { return [] }
         let extensions = Set(urls.map { $0.pathExtension.lowercased() })
@@ -43,20 +54,46 @@ enum ContextTool: String, Identifiable, Sendable {
         }
     }
 
-    func explanation(_ options: ToolOptions) -> String {
+    /// One output per input that can take over its row. Combining, splitting and
+    /// extracting make something else, so those outputs get rows of their own.
+    var makesVersion: Bool {
+        [.compress, .convert, .resize, .compressPDF, .compressVideo, .mp4, .m4a].contains(self)
+    }
+
+    /// Only what the result loses. Labels and buttons cover the rest.
+    func warning(_ options: ToolOptions, transparent: Bool) -> String? {
         switch self {
-        case .compress: "Smaller JPEG copies. Transparency becomes white."
-        case .convert: options.format == "jpg" ? "JPEG copies use white for transparency." : "Convert at the original dimensions."
-        case .resize: "Longest edge in pixels. Keep proportions and save as PNG."
-        case .imagesToPDF: "One image per page, in shelf order."
-        case .compressPDF: "For scans only. Pages become images. Text search, links and forms are lost in the copy."
-        case .mergePDF: "Combine selected documents in shelf order."
-        case .pdfToImages: "Save each page as a separate PNG."
-        case .zip: "Create one ZIP archive from your selection."
-        case .compressVideo: "Make a smaller MP4. Video resolution may decrease."
-        case .mp4: "Export a high-quality MP4 copy."
-        case .audio: "Save the audio track as an M4A file."
-        case .m4a: "Convert audio to M4A."
+        case .compress where transparent, .convert where transparent && options.format == "jpg":
+            "Transparent areas turn white."
+        case .compressPDF: "For scans only. Pages become images, so text search, links and forms are lost."
+        case .compressVideo: "Video resolution may decrease."
+        default: nil
+        }
+    }
+
+    /// Says what the main button will do.
+    func actionTitle(_ options: ToolOptions, count: Int, copies: Bool = false) -> String {
+        let one = count == 1
+        if options.replacing {
+            let format = self == .compress ? "JPEG" : options.formatName
+            if self != .resize { return one ? "Replace with \(format)" : "Replace \(count) with \(format)" }
+            return one ? (copies ? "Replace copy" : "Replace original")
+                : "Replace \(count) " + (copies ? "copies" : "originals")
+        }
+        func copy(_ kind: String) -> String { one ? "Create \(kind) copy" : "Create \(count) \(kind) copies" }
+        return switch self {
+        case .compress: copy("JPEG")
+        case .convert: copy(options.formatName)
+        case .resize: one ? "Create resized PNG" : "Create \(count) resized PNGs"
+        case .imagesToPDF: "Create PDF"
+        case .compressPDF: "Shrink PDF"
+        case .mergePDF: "Merge \(count) PDFs"
+        case .pdfToImages: "Export PNGs"
+        case .zip: "Create ZIP"
+        case .compressVideo: one ? "Shrink video" : "Shrink \(count) videos"
+        case .mp4: copy("MP4")
+        case .audio: one ? "Extract audio" : "Extract \(count) audio files"
+        case .m4a: copy("M4A")
         }
     }
 }
@@ -65,12 +102,16 @@ struct ToolOptions: Equatable, Sendable {
     var compression = TargetDraft()
     var format = "jpg"
     var maxPixel = 1280
+    /// Starts off for every job. Only an explicit choice may touch originals.
+    var replacing = false
+
+    var formatName: String { format == "jpg" ? "JPEG" : format.uppercased() }
 }
 
 enum DropChoice: Equatable {
     case collect, process(ContextTool), share, move
 
-    static let height: CGFloat = 52
+    static let height: CGFloat = 40
     static let gap: CGFloat = 8
     static let margin: CGFloat = 21
     static let bottom: CGFloat = 19

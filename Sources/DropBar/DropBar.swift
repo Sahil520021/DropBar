@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import ServiceManagement
 
@@ -37,6 +38,7 @@ final class ShelfController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     private var job: Task<ProcessingResult, Error>?
     private var jobID: UUID?
     private var sharing: NSSharingServicePicker?
+    private var issues: AnyCancellable?
     private lazy var shortcut = Shortcut { [weak self] in self?.toggle() }
     private lazy var monitor = EdgeMonitor(onApproach: { [weak self] screen in
         self?.approach(screen, at: nil)
@@ -58,6 +60,9 @@ final class ShelfController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         else { state.shortcutConflict = true }
         hover.entryDelay = { UserDefaults.standard.object(forKey: "hoverDelay") as? Int ?? 110 }
         updateStatus()
+        // A message can arrive without a change of files, and it needs its own line.
+        issues = store.$issue.map { $0 != nil }.removeDuplicates().dropFirst()
+            .receive(on: DispatchQueue.main).sink { [weak self] _ in self?.didChangeFiles() }
         hover.canPreview = { [weak self] in
             guard let self else { return false }
             return !self.state.expanded && !self.choosing
@@ -133,7 +138,11 @@ final class ShelfController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
                                    saveJPEG: { [weak self] plan in self?.startProcessing(plan) },
                                    back: { [weak self] in self?.back() },
                                    pickOutput: { [weak self] in self?.chooseOutputFolder() },
-                                   resizePanel: { [weak self] in self?.didChangeFiles() })
+                                   resizePanel: { [weak self] in self?.didChangeFiles() },
+                                   toggleEarlier: { [weak self] in
+                                       self?.store.toggleEarlier($0)
+                                       self?.didChangeFiles()
+                                   })
         let view = EdgeHostingView(rootView: ShelfView(store: store, state: state, actions: actions))
         view.sizingOptions = []
         view.canAccept = { [weak self] in
@@ -269,6 +278,9 @@ final class ShelfController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
         guard let screen = screen ?? hovered ?? NSScreen.main else { return }
         if focus { transient = false }
         state.hasNotch = anchor == nil && screen.safeAreaInsets.top > 0
+        // The wordmark side of the header ends where the cutout begins.
+        let cutout = screen.frame.width - (screen.auxiliaryTopLeftArea?.width ?? 0) - (screen.auxiliaryTopRightArea?.width ?? 0)
+        state.headingWidth = state.hasNotch ? max(40, (ShelfState.fullSize.width - cutout) / 2 - 48) : 200
         panel.level = state.hasNotch ? NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1) : .floating
         let fromPreview = state.expanded && state.compact && !compact
         let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || UserDefaults.standard.bool(forKey: "reduceMotion")
@@ -328,7 +340,9 @@ final class ShelfController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
 
     // Keep the panel anchored to the display edge as rows are added or removed.
     private func didChangeFiles() {
-        state.fileCount = store.items.count
+        state.fileCount = store.visible.count
+        state.listed = store.rows.count > 1
+        state.hasIssue = store.issue != nil
         updateStatus()
         guard state.expanded, !state.compact, let screen = panel.screen else { return }
         let frame = placement(screen: screen, size: state.openSize)
@@ -368,23 +382,26 @@ final class ShelfController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
     private func remove(_ id: UUID?) {
         sharing = nil
         state.notify(nil)
-        if let id { store.remove(id) } else { store.remove() }
+        if let id { store.removeLine(id) } else { store.remove() }
         didChangeFiles()
     }
 
     private func copyFile() {
         guard store.copyReference(to: .general) else {
-            if store.issue == nil { state.notify("Couldn’t copy files") }
+            if store.issue == nil { state.notify("Couldn’t copy files", short: "Not copied") }
             return
         }
-        state.notify(store.selected.count == 1 ? "Copied" : "Copied \(store.selected.count) files")
+        state.notify(store.selected.count == 1 ? "Copied" : "Copied \(store.selected.count) files", short: "Copied")
     }
 
     private func share() {
         guard let urls = store.checkedURLs(), let view = panel.contentView else { return }
         sharing = NSSharingServicePicker(items: urls)
         sharing?.delegate = self
-        sharing?.show(relativeTo: NSRect(x: 258, y: 20, width: 80, height: 38), of: view, preferredEdge: .minY)
+        // Point at the More button, where Share lives.
+        let bounds = view.bounds
+        sharing?.show(relativeTo: NSRect(x: bounds.maxX - 60, y: view.isFlipped ? bounds.maxY - 52 : 14,
+                                         width: 40, height: 38), of: view, preferredEdge: .minY)
     }
 
     private func moveFiles() {
@@ -413,16 +430,19 @@ final class ShelfController: NSObject, NSApplicationDelegate, NSWindowDelegate, 
             if let issue = result.issue {
                 showMoveProblem(issue)
             } else {
-                state.notify(urls.count == 1 ? "File moved" : "Moved \(urls.count) files")
+                state.notify(urls.count == 1 ? "File moved" : "Moved \(urls.count) files", short: "Moved")
             }
         }
     }
 
-    private func showMoveProblem(_ message: String) {
+    private func showMoveProblem(_ message: String) { showProblem("Couldn’t complete the move", message) }
+
+    private func showProblem(_ title: String, _ message: String) {
         choosing = true
         panel.orderOut(nil)
+        NSApp.activate()
         let alert = NSAlert()
-        alert.messageText = "Couldn’t complete the move"
+        alert.messageText = title
         alert.informativeText = message
         alert.runModal()
         choosing = false
@@ -449,6 +469,8 @@ extension ShelfController {
         state.sourceLabel = urls.count == 1 ? first.lastPathComponent : "\(urls.count) files"
         state.comparing = false
         state.options = ToolOptions()
+        state.noteHeight = 0
+        state.copies = store.items.allSatisfy { !store.selected.contains($0.id) || $0.isCopy }
         if tool == .convert && urls.allSatisfy({ ["jpg", "jpeg"].contains($0.pathExtension.lowercased()) }) {
             state.options.format = "png"
         }
@@ -500,8 +522,10 @@ extension ShelfController {
             state.jobError = "Selection changed. Choose the files again."
             return
         }
-        let request = ProcessingJob(tool: tool, options: state.options,
-                                    inputs: compression?.entries.map(\.url) ?? urls,
+        let inputs = compression?.entries.map(\.url)
+            ?? (state.options.replacing ? tool.replaceable(urls, options: state.options) : urls)
+        guard !inputs.isEmpty else { return }
+        let request = ProcessingJob(tool: tool, options: state.options, inputs: inputs,
                                     folder: folder, compression: compression)
         let id = UUID()
         jobID = id
@@ -534,16 +558,31 @@ extension ShelfController {
             case .success(let output):
                 state.stage = .shelf
                 state.sources = []
-                if store.acceptOutput(output) {
-                    if tool.estimatesSize {
-                        state.notify("Saved · " + output.sizes.summary, seconds: 5)
-                    } else {
-                        state.notify(output.urls.count == 1 ? "New file selected" : "\(output.urls.count) new files selected")
-                    }
+                if !output.replaced.isEmpty {
+                    finishReplacing(output, tool: tool)
+                } else if store.acceptOutput(output, versionsOf: tool.makesVersion ? inputs : []) {
+                    // A new version says how it compares on its own row. ZIPs and PDFs have no such row.
+                    if !tool.makesVersion { state.notify("Saved", seconds: 3) }
                 }
                 state.folder = nil
             }
             didChangeFiles()
+        }
+    }
+
+    private func finishReplacing(_ output: ProcessingResult, tool: ContextTool) {
+        // Only the files that went to the Trash. Others in the selection may differ.
+        let gone = Set(output.replaced)
+        let copies = store.items.allSatisfy { !gone.contains($0.url) || $0.isCopy }
+        let intact = store.applyReplacements(output)
+        if let issue = output.issue {
+            didChangeFiles()
+            showProblem("Couldn’t replace every file", issue)
+        } else if intact {
+            let count = output.urls.count
+            let was = copies ? (count == 1 ? "Copy" : "Copies") : count == 1 ? "Original" : "Originals"
+            state.notify("Replaced, \(output.sizes.difference.lowercased()). \(was) in Trash",
+                         short: "Replaced \(count)", seconds: 5)
         }
     }
 }

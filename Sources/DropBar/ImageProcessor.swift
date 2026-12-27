@@ -7,7 +7,7 @@ enum ImageProcessor {
     enum Operation: Sendable {
         case compress(quality: Double, longestEdge: Int? = nil)
         case convert(format: String)
-        case resize(maxPixel: Int)
+        case resize(maxPixel: Int, type: UTType = .png)
     }
 
     struct JPEGFit: Sendable {
@@ -164,9 +164,10 @@ enum ImageProcessor {
             default: throw Problem.settings
             }
             if format != .png { quality = 0.9 }
-        case .resize(let maxPixel):
+        case .resize(let maxPixel, let type):
             guard maxPixel > 0 else { throw Problem.settings }
-            format = .png
+            format = type
+            if type == .jpeg || type == .heic { quality = 0.9 }
             maximum = maxPixel
         }
 
@@ -174,7 +175,51 @@ enum ImageProcessor {
         let image = try jpegEdge.map { try scaled(decoded, longestEdge: $0) } ?? decoded
         let data = try encoded(image, format: format, quality: quality)
         if case .compress = operation, data.length >= originalSize { throw Problem.larger }
+        try write(data as Data, to: output)
+    }
+
+    /// ImageIO reports truncated files as complete, so compare the saved bytes instead.
+    static func write(_ data: Data, to output: URL) throws {
         try data.write(to: output, options: .withoutOverwriting)
+        guard try Data(contentsOf: output) == data else { throw Problem.encode }
+    }
+
+    /// Decode a finished output before anything happens to its original.
+    static func verify(_ output: URL) throws {
+        try autoreleasepool {
+            guard let source = CGImageSourceCreateWithURL(output as CFURL, nil), CGImageSourceGetCount(source) == 1,
+                  CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) != nil,
+                  CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete else { throw Problem.encode }
+        }
+    }
+
+    /// Formats a resized replacement can keep. macOS reads WebP but cannot write it.
+    static func writableType(_ ext: String) -> UTType? {
+        switch ext.lowercased() {
+        case "jpg", "jpeg": .jpeg
+        case "png": .png
+        case "heic", "heif": .heic
+        case "tif", "tiff": .tiff
+        case "bmp": .bmp
+        default: nil
+        }
+    }
+
+    /// Reads the header only. JPEG output fills these areas with white.
+    static func hasTransparency(_ input: URL) -> Bool {
+        guard let source = CGImageSourceCreateWithURL(input as CFURL, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        else { return false }
+        return properties[kCGImagePropertyHasAlpha] as? Bool ?? false
+    }
+
+    /// Reads the header only.
+    static func longestEdge(_ input: URL) -> Int? {
+        guard let source = CGImageSourceCreateWithURL(input as CFURL, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int else { return nil }
+        return max(width, height)
     }
 
     static func jpegSize(_ input: URL, quality: Double) throws -> Int64 {
@@ -240,6 +285,8 @@ enum ImageProcessor {
             if format == .jpeg {
                 options[kCGImageDestinationBackgroundColor] = CGColor(gray: 1, alpha: 1)
             }
+            // ImageIO writes raw pixels unless asked. LZW is lossless and opens everywhere.
+            if format == .tiff { options[kCGImagePropertyTIFFDictionary] = [kCGImagePropertyTIFFCompression: 5] }
             CGImageDestinationAddImage(destination, image, options as CFDictionary)
             guard CGImageDestinationFinalize(destination), buffer.length > 0 else { throw Problem.encode }
             try Task.checkCancellation()
